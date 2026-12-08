@@ -2,10 +2,11 @@
 import React, { useEffect, useState } from "react";
 import { phaseService } from "../services/phaseService";
 import { getApiErrorMessage } from "../lib/api";
+import { PhaseManualApproval } from "./PhaseManualApproval";
 import type { ArchitectureSpec } from "../types/phase";
 import { MermaidDiagramViewer } from "./MermaidDiagramViewer";
 import { ArchifyExplainerViewer } from "./ArchifyExplainerViewer";
-import { Server, Loader2, Sparkles, Box, CheckCircle, Download, Layers } from "lucide-react";
+import { Server, Loader2, Sparkles, Box, CheckCircle } from "lucide-react";
 
 const DEFAULT_FALLBACK_DIAGRAM = `flowchart TD
     subgraph Client["Capa de Presentación (Client-Side)"]
@@ -129,6 +130,8 @@ const DEFAULT_FALLBACK_ARCH_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewB
   <text x="615" y="387" fill="#6ee7b7" font-size="9" font-weight="bold">SDK Secret</text>
 </svg>`;
 
+void DEFAULT_FALLBACK_ARCH_SVG;
+
 export const ArchitectureSpecViewer: React.FC<{ projectId: string; onCompleted?: () => void }> = ({
   projectId,
   onCompleted,
@@ -178,6 +181,7 @@ export const ArchitectureSpecViewer: React.FC<{ projectId: string; onCompleted?:
 
   return (
     <div className="space-y-4">
+      <PhaseManualApproval projectId={projectId} phasePath="architecture" value={arch ?? {}} onApproved={onCompleted} />
       {/* Cabecera de la Fase de Arquitectura */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

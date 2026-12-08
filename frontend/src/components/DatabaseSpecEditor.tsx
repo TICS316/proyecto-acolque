@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { phaseService } from "../services/phaseService";
 import { getApiErrorMessage } from "../lib/api";
+import { PhaseManualApproval } from "./PhaseManualApproval";
 import type { DbSpec, TableSpec, ColumnSpec } from "../types/phase";
 import { MermaidDiagramViewer } from "./MermaidDiagramViewer";
 import {
@@ -305,6 +306,7 @@ export const DatabaseSpecEditor: React.FC<{ projectId: string; onCompleted?: () 
 
   return (
     <div className="space-y-6">
+      <PhaseManualApproval projectId={projectId} phasePath="db-spec" value={spec} onApproved={onCompleted} />
       {/* Controles de Fase B */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

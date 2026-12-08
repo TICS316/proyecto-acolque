@@ -4,6 +4,8 @@ package com.ideator.backend.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.ideator.backend.model.PhaseSpecification;
+import com.ideator.backend.repository.PhaseSpecificationRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -22,18 +24,28 @@ public class ArchitectureSpecService {
 
     private final FoundryAgentOrchestratorService orchestratorService;
     private final ObjectMapper objectMapper;
+    private final PhaseSpecificationRepository repository;
 
     public ArchitectureSpecService() {
         this.orchestratorService = null;
         this.objectMapper = new ObjectMapper();
+        this.repository = null;
+    }
+
+    public ArchitectureSpecService(
+            @Autowired(required = false) FoundryAgentOrchestratorService orchestratorService,
+            ObjectMapper objectMapper) {
+        this(orchestratorService, objectMapper, null);
     }
 
     @Autowired
     public ArchitectureSpecService(
             @Autowired(required = false) FoundryAgentOrchestratorService orchestratorService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            @Autowired(required = false) PhaseSpecificationRepository repository) {
         this.orchestratorService = orchestratorService;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.repository = repository;
     }
 
     /**
@@ -44,22 +56,46 @@ public class ArchitectureSpecService {
      * @return JSON con justification, deploymentPlan, mermaidDiagram y architectureSvg
      */
     public String generateArchitectureSpec(Long projectId) {
+        return generateArchitectureSpec(projectId, null);
+    }
+
+    public String generateArchitectureSpec(Long projectId, String context) {
         if (orchestratorService != null) {
             try {
                 String prompt = "Genera la especificación de arquitectura técnica, el plan de despliegue en contenedores, " +
                         "un diagrama dinámico de arquitectura en sintaxis Mermaid (flowchart TD) y una representación topológica " +
                         "para el proyecto con ID " + projectId + ". " +
                         "Devuelve un objeto JSON con las claves: justification, deploymentPlan, mermaidDiagram y architectureSvg.";
-                String response = orchestratorService.callAgent(AgentPhase.ARCHITECTURE, prompt);
+                String response = orchestratorService.callAgent(AgentPhase.ARCHITECTURE,
+                        (context == null || context.isBlank() ? "" : context + "\n") + prompt);
                 if (response != null && !response.isBlank()) {
-                    return enrichWithMermaidAndSvgIfNeeded(response);
+                    String result = enrichWithMermaidAndSvgIfNeeded(response);
+                    persistSpec(projectId, result);
+                    return result;
                 }
             } catch (Exception e) {
                 log.warn("Error al invocar ideator-arch-agent, aplicando especificación base: {}", e.getMessage());
             }
         }
 
-        return buildDefaultArchitectureSpec();
+        String result = buildDefaultArchitectureSpec();
+        persistSpec(projectId, result);
+        return result;
+    }
+
+    public String saveManualSpec(Long projectId, String content) {
+        String safeContent = content == null || content.isBlank() ? buildDefaultArchitectureSpec() : content;
+        persistSpec(projectId, safeContent);
+        return safeContent;
+    }
+
+    private void persistSpec(Long projectId, String content) {
+        if (repository == null) return;
+        PhaseSpecification spec = repository.findByProjectIdAndPhaseType(projectId, "ARCHITECTURE")
+                .orElse(new PhaseSpecification(projectId, "ARCHITECTURE", content));
+        spec.setContent(content);
+        spec.setUpdatedAt(java.time.Instant.now());
+        repository.save(spec);
     }
 
     private String enrichWithMermaidAndSvgIfNeeded(String rawResponse) {

@@ -31,6 +31,11 @@ public class ChatMessage {
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    @Column(columnDefinition = "TEXT")
+    private String assumptions;
+    public String getAssumptions() { return assumptions; }
+    public void setAssumptions(String value) { assumptions = value; }
+
     public ChatMessage() {
     }
 

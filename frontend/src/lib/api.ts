@@ -23,7 +23,11 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (['post','put'].includes(response.config.method ?? '') && response.config.url?.includes('/projects/'))
+      window.dispatchEvent(new CustomEvent('ideator-phase-change',{detail:response.config.url && {url:response.config.url,method:response.config.method}}));
+    return response;
+  },
   (error: unknown) => {
     if (
       axios.isAxiosError(error) &&

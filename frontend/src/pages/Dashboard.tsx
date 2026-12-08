@@ -20,12 +20,14 @@ import type { AccessLevel, Project, ProjectStatus } from '../types/project';
 const STATUS_LABELS: Record<ProjectStatus, string> = {
   DRAFT: 'Borrador',
   ACTIVE: 'Activo',
+  PAUSED_PENDING_INFO: 'Pendiente de información',
   ARCHIVED: 'Archivado',
 };
 
 const STATUS_STYLES: Record<ProjectStatus, string> = {
   DRAFT: 'bg-slate-100 text-slate-700 border-slate-200',
   ACTIVE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  PAUSED_PENDING_INFO: 'bg-amber-50 text-amber-700',
   ARCHIVED: 'bg-amber-50 text-amber-700 border-amber-200',
 };
 
@@ -70,6 +72,7 @@ export const Dashboard: React.FC = () => {
           description: 'Plataforma B2B SaaS de FinOps e Inteligencia de Costos Cloud para Azure y AWS con Simulación Zero-Impact',
           status: 'ACTIVE',
           accessLevel: 'OWNER',
+          ownerId: 'demo-owner',
           ownerName: 'Alexander Colque',
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -84,6 +87,7 @@ export const Dashboard: React.FC = () => {
           description: 'Plataforma B2B SaaS de FinOps e Inteligencia de Costos Cloud para Azure y AWS con Simulación Zero-Impact',
           status: 'ACTIVE',
           accessLevel: 'OWNER',
+          ownerId: 'demo-owner',
           ownerName: 'Alexander Colque',
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),

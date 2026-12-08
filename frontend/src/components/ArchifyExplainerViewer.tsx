@@ -13,13 +13,8 @@ import {
   Download,
   Search,
   CheckCircle,
-  ExternalLink,
-  Layers,
   Sparkles,
   Shield,
-  ArrowRight,
-  Info,
-  X,
 } from 'lucide-react';
 
 export interface ArchComponent {

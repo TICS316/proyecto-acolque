@@ -68,6 +68,7 @@ export const Login: React.FC = () => {
       id: '1',
       name: 'Profesor Evaluador',
       email: 'profesor@evaluacion.edu.pe',
+      role: 'ADMIN',
       createdAt: new Date().toISOString(),
     });
     navigate('/project/1');

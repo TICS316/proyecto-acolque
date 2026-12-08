@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { phaseService } from '../services/phaseService';
 import { getApiErrorMessage } from '../lib/api';
+import { PhaseManualApproval } from './PhaseManualApproval';
 import type { FinopsSpec } from '../types/phase';
 import { DollarSign, Loader2, Sparkles, TrendingDown, CheckCircle2, AlertCircle } from 'lucide-react';
 
@@ -111,6 +112,7 @@ export const FinopsSpecViewer: React.FC<{ projectId: string; onCompleted?: () =>
 
   return (
     <div className="space-y-6">
+      <PhaseManualApproval projectId={projectId} phasePath="finops-spec" value={finopsSpec ?? {}} onApproved={onCompleted} />
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>

@@ -1,3 +1,4 @@
+import { PhaseManualApproval } from './PhaseManualApproval';
 // SCRUM-70: Frontend component to visualise and edit API specifications.
 import React, { useEffect, useState } from "react";
 import { phaseService } from "../services/phaseService";
@@ -88,6 +89,7 @@ export const ApiSpecViewer: React.FC<{ projectId: string; onCompleted?: () => vo
 
   return (
     <div className="space-y-6">
+      <PhaseManualApproval projectId={projectId} phasePath="api-spec" value={specs} onApproved={onCompleted} />
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>

@@ -7,7 +7,8 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:postgres.gqujobuaprernpvxagro}
     password: ${SPRING_DATASOURCE_PASSWORD:}
     hikari:
-      maximum-pool-size: 10
+      maximum-pool-size: 5
+      minimum-idle: 1
       connection-timeout: 30000
 
   jpa:
@@ -43,11 +44,13 @@ jwt:
 
 azure:
   keyvault:
-    uri: ${AZURE_KEYVAULT_URI:}
+    uri: ${AZURE_KEYVAULT_URI:https://kv-ideator-acolque.vault.azure.net/}
   openai:
     endpoint: ${AZURE_OPENAI_ENDPOINT:}
     api-key: ${AZURE_OPENAI_KEY:}
     deployment: ${AZURE_OPENAI_DEPLOYMENT:gpt-5-mini}
+  storage:
+    connection-string: ${AZURE_STORAGE_CONNECTION_STRING:}
   foundry:
     project-endpoint: ${AZURE_FOUNDRY_ENDPOINT:}
     api-version: 2025-05-15-preview

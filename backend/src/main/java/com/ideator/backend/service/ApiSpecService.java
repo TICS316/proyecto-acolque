@@ -42,10 +42,16 @@ public class ApiSpecService {
      * @return la lista de {@link EndpointSpec} generada
      */
     public List<EndpointSpec> generateApiSpec(Long projectId) {
+        return generateApiSpec(projectId, null);
+    }
+
+    public List<EndpointSpec> generateApiSpec(Long projectId, String context) {
         if (orchestratorService != null) {
             try {
                 log.info("Consultando ideator-api-agent en Foundry para proyecto {}", projectId);
-                orchestratorService.callAgent(AgentPhase.API, "{\"projectId\": " + projectId + "}");
+                orchestratorService.callAgent(AgentPhase.API,
+                        (context == null || context.isBlank() ? "" : context + "\n") +
+                                "{\"projectId\": " + projectId + "}");
             } catch (Exception e) {
                 log.warn("Fallo o fallback al consultar ideator-api-agent: {}", e.getMessage());
             }

@@ -1,4 +1,4 @@
-export type ProjectStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
+export type ProjectStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED_PENDING_INFO' | 'ARCHIVED';
 
 export type AccessLevel = 'OWNER' | 'EDITOR' | 'VIEWER';
 

@@ -62,6 +62,12 @@ public class FinopsSpecService {
         return getFallbackFinopsJson();
     }
 
+    public String saveManualSpec(Long projectId, String content) {
+        String safeContent = content == null || content.isBlank() ? getFallbackFinopsJson() : content;
+        persistSpec(projectId, safeContent);
+        return safeContent;
+    }
+
     private void persistSpec(Long projectId, String content) {
         if (repository != null) {
             try {

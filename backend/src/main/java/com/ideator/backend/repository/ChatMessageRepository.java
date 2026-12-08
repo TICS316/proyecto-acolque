@@ -10,5 +10,7 @@ import java.util.UUID;
 @Repository
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, UUID> {
     List<ChatMessage> findByProjectIdOrderByCreatedAtAsc(Long projectId);
+    java.util.Optional<ChatMessage> findFirstByProjectIdAndSenderOrderByCreatedAtAsc(Long id, ChatMessage.Sender sender);
+    List<ChatMessage> findTop20ByProjectIdOrderByCreatedAtDesc(Long id);
     List<ChatMessage> findByProjectId(Long projectId);
 }

@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { phaseService } from "../services/phaseService";
 import { getApiErrorMessage } from "../lib/api";
+import { PhaseManualApproval } from "./PhaseManualApproval";
 import type { ScreenSpec, UiMap } from "../types/phase";
 import {
   Layout,
@@ -466,6 +467,7 @@ export const UiMapViewer: React.FC<{ projectId: string; onCompleted?: () => void
 
   return (
     <div className="space-y-6">
+      <PhaseManualApproval projectId={projectId} phasePath="ui-map" value={uiMap} onApproved={onCompleted} />
       {/* 1. Panel de Control y Parámetros de Diseño */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -810,7 +812,6 @@ export const UiMapViewer: React.FC<{ projectId: string; onCompleted?: () => void
           {(() => {
             const screen = screens[focusedScreenIndex] || screens[0];
             const screenHtml = getScreenHtml(screen, focusedScreenIndex);
-            const activeTab = screenTabs[focusedScreenIndex] || "preview";
             const screenSlug = screen.name.toLowerCase().replace(/[^a-z0-9]/g, "-");
 
             return (

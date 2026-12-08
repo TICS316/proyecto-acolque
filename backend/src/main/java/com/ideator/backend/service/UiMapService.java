@@ -88,6 +88,12 @@ public class UiMapService {
         return finalJson;
     }
 
+    public String saveManualSpec(Long projectId, String content) {
+        String safeContent = content == null || content.isBlank() ? serializeDto(getFallbackUiMap()) : content;
+        persistSpec(projectId, safeContent);
+        return safeContent;
+    }
+
     /**
      * Parsea la respuesta en formato JSON a {@link UiMapDto}.
      * Si la respuesta es nula, inválida o carece de wireframeHtml, inyecta el fallback limpio.

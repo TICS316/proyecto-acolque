@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { phaseService } from '../services/phaseService';
 import { getApiErrorMessage } from '../lib/api';
+import { PhaseManualApproval } from './PhaseManualApproval';
 import type { QaSpec } from '../types/phase';
 import { CheckCircle2, Loader2, Sparkles, Layers, AlertCircle } from 'lucide-react';
 
@@ -62,6 +63,7 @@ export const QaSpecViewer: React.FC<{ projectId: string; onCompleted?: () => voi
 
   return (
     <div className="space-y-6">
+      <PhaseManualApproval projectId={projectId} phasePath="qa-spec" value={qaSpec ?? {}} onApproved={onCompleted} />
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>

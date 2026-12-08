@@ -78,6 +78,18 @@ public class DatabaseSpecService {
         return buildDefaultDbSpec();
     }
 
+    public String saveManualSpec(Long projectId, String content) {
+        String safeContent = content == null || content.isBlank() ? buildDefaultDbSpec() : content;
+        if (repository != null) {
+            PhaseSpecification spec = repository.findByProjectIdAndPhaseType(projectId, "DB")
+                    .orElse(new PhaseSpecification(projectId, "DB", safeContent));
+            spec.setContent(safeContent);
+            spec.setUpdatedAt(Instant.now());
+            repository.save(spec);
+        }
+        return safeContent;
+    }
+
     /**
      * Enriquece la respuesta JSON del agente inyectando el diagrama ERD en SVG si está ausente.
      */

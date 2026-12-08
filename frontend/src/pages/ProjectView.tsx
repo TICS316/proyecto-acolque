@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronRight,
   ChevronLeft,
-  Cpu,
   Database,
   DollarSign,
   Download,
@@ -25,7 +24,7 @@ import {
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { SentinelBot } from '../components/SentinelBot';
-import { PrdGeneratorViewer } from '../components/PrdGeneratorViewer';
+import { PhaseManualApproval } from '../components/PhaseManualApproval';
 import { ChatWindow } from '../components/ChatWindow';
 import { DatabaseSpecEditor } from '../components/DatabaseSpecEditor';
 import { ApiSpecViewer } from '../components/ApiSpecViewer';
@@ -45,6 +44,7 @@ import type { AzureHealthResponse } from '../types/phase';
 const STATUS_LABELS: Record<ProjectStatus, string> = {
   DRAFT: 'Borrador',
   ACTIVE: 'Activo',
+  PAUSED_PENDING_INFO: 'Pendiente de información',
   ARCHIVED: 'Archivado',
 };
 
@@ -166,47 +166,37 @@ export const ProjectView: React.FC = () => {
   // Sub-vista en Fase A: 'chat' o 'prd'
   const [phaseASubView, setPhaseASubView] = useState<'chat' | 'prd'>('chat');
 
-  // Indicador de estado por fase: 'PENDING' | 'GENERATING' | 'COMPLETED'
-  type PhaseProgressState = 'PENDING' | 'GENERATING' | 'COMPLETED';
-
-  // Registro de fases completadas (0 a 7) con persistencia en localStorage
-  const [completedPhases, setCompletedPhases] = useState<Record<number, boolean>>(() => {
-    const initial: Record<number, boolean> = {
-      0: false,
-      1: false,
-      2: false,
-      3: false,
-      4: false,
-      5: false,
-      6: false,
-      7: false,
-    };
-    if (!id) return initial;
+  // Indicador de estado por fase: 'PENDING' | 'GENERATING' | 'APPROVED'
+  type PhaseProgressState = 'PENDING' | 'GENERATING' | 'APPROVED' | 'OUTDATED' | 'GENERATED';
+  const [phaseStatuses, setPhaseStatuses] = useState<Record<number, PhaseProgressState>>({});
+  const [completeness,setCompleteness] = useState(0);
+  const [contextDoc,setContextDoc] = useState<unknown>({});
+  const [revision,setRevision] = useState(0);
+  const [workflowError,setWorkflowError] = useState('');
+  const completedPhases = PHASES.map((_,i) => phaseStatuses[i] === 'APPROVED');
+  const exportReady = completedPhases.every(Boolean) && completeness === 100 && !workflowError;
+  const refresh = useCallback(async () => {
+    if (!id) return;
     try {
-      const saved = localStorage.getItem(`ideator_completed_phases_${id}`);
-      if (saved) return { ...initial, ...JSON.parse(saved) };
-    } catch {}
-    return initial;
-  });
-
-  const [phaseStatuses, setPhaseStatuses] = useState<Record<number, PhaseProgressState>>(() => {
-    const initial: Record<number, PhaseProgressState> = {
-      0: 'PENDING',
-      1: 'PENDING',
-      2: 'PENDING',
-      3: 'PENDING',
-      4: 'PENDING',
-      5: 'PENDING',
-      6: 'PENDING',
-      7: 'PENDING',
+      const [status,context] = await Promise.all([phaseService.status(id),phaseService.context(id)]);
+      const names = ['CONTEXT','DB','API','UI','SECURITY','QA','ARCHITECTURE','FINOPS'];
+      setPhaseStatuses(Object.fromEntries(names.map((name,i) => [i,status.states[name]])));
+      setCompleteness(status.completeness);
+      setContextDoc(context);
+      setWorkflowError('');
+    } catch (err) { setWorkflowError(getApiErrorMessage(err)); }
+  },[id]);
+  useEffect(() => {
+    void refresh();
+    const update = (event: Event) => {
+      const {url,method} = (event as CustomEvent).detail;
+      if (!url.includes('/projects/' + id + '/')) return;
+      if (method === 'put' && !url.endsWith('/approve')) setRevision(r => r + 1);
+      void refresh();
     };
-    if (!id) return initial;
-    try {
-      const saved = localStorage.getItem(`ideator_phase_statuses_${id}`);
-      if (saved) return { ...initial, ...JSON.parse(saved) };
-    } catch {}
-    return initial;
-  });
+    window.addEventListener('ideator-phase-change',update);
+    return () => window.removeEventListener('ideator-phase-change',update);
+  },[id,refresh]);
 
   const handleSelectPhase = (index: number) => {
     setActivePhaseIndex(index);
@@ -263,18 +253,9 @@ export const ProjectView: React.FC = () => {
     try {
       const data = await projectService.getById(id);
       setProject(data);
-    } catch {
-      // Modo demostración en vivo (Azure Blob Storage): asegurar que el profesor visualice el proyecto completo
-      setProject({
-        id: id || '1',
-        name: 'FinPulse AI',
-        description: 'Plataforma B2B SaaS de FinOps e Inteligencia de Costos Cloud para Azure y AWS con Simulación Zero-Impact',
-        status: 'ACTIVE',
-        accessLevel: 'OWNER',
-        ownerName: 'Alexander Colque',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
+    } catch (err) {
+      setProject(null);
+      setError(getApiErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
@@ -299,27 +280,6 @@ export const ProjectView: React.FC = () => {
     void checkAzureConnectivity();
   }, [loadProject, checkAzureConnectivity]);
 
-  const markPhaseCompleted = (index: number) => {
-    setCompletedPhases((prev) => {
-      const next = { ...prev, [index]: true };
-      if (id) {
-        try {
-          localStorage.setItem(`ideator_completed_phases_${id}`, JSON.stringify(next));
-        } catch {}
-      }
-      return next;
-    });
-    setPhaseStatuses((prev) => {
-      const next = { ...prev, [index]: 'COMPLETED' as PhaseProgressState };
-      if (id) {
-        try {
-          localStorage.setItem(`ideator_phase_statuses_${id}`, JSON.stringify(next));
-        } catch {}
-      }
-      return next;
-    });
-  };
-
   const handleRunFullPipeline = async () => {
     if (!project) return;
     setIsRunningPipeline(true);
@@ -327,7 +287,7 @@ export const ProjectView: React.FC = () => {
 
     const allIndices = [0, 1, 2, 3, 4, 5, 6, 7];
     const pendingIndices = allIndices.filter((idx) => !completedPhases[idx]);
-    const targets = pendingIndices.length > 0 ? pendingIndices : allIndices;
+    const targets = pendingIndices.slice(0,1);
 
     for (let i = 0; i < targets.length; i++) {
       const phaseIndex = targets[i];
@@ -366,15 +326,18 @@ export const ProjectView: React.FC = () => {
             break;
         }
 
-        markPhaseCompleted(phaseIndex);
+        await refresh();
       } catch (err) {
         console.warn(`Fallback o advertencia en fase ${phaseDef.letter}:`, err);
-        markPhaseCompleted(phaseIndex);
+        setPhaseStatuses((prev) => ({ ...prev, [phaseIndex]: 'PENDING' }));
+        setPipelineBannerMessage(`Error en Fase ${phaseDef.letter}: ${getApiErrorMessage(err)}. Pipeline detenido.`);
+        setIsRunningPipeline(false);
+        return;
       }
     }
 
     setIsRunningPipeline(false);
-    setPipelineBannerMessage("¡Todas las fases del pipeline (A ➔ H) se han completado exitosamente!");
+    setPipelineBannerMessage("Generación terminada. Revisa y aprueba la fase para continuar.");
   };
 
   const handleDownloadProduct = async () => {
@@ -429,7 +392,7 @@ export const ProjectView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleRunFullPipeline}
-                disabled={isRunningPipeline}
+                disabled={isRunningPipeline || completedPhases.every(Boolean)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs font-bold transition-all shadow-2xs hover:shadow-sm disabled:opacity-50"
               >
                 {isRunningPipeline ? (
@@ -440,7 +403,7 @@ export const ProjectView: React.FC = () => {
                 ) : (
                   <>
                     <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                    <span>Generar Todo el Pipeline (A ➔ H)</span>
+                    <span>Generar siguiente fase</span>
                   </>
                 )}
               </button>
@@ -448,7 +411,7 @@ export const ProjectView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDownloadProduct}
-                disabled={downloadingDoc === 'product'}
+                disabled={!exportReady || downloadingDoc === 'product'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors shadow-2xs disabled:opacity-50"
               >
                 {downloadingDoc === 'product' ? (
@@ -461,7 +424,7 @@ export const ProjectView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDownloadArchitecture}
-                disabled={downloadingDoc === 'arch'}
+                disabled={!exportReady || downloadingDoc === 'arch'}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors shadow-2xs disabled:opacity-50"
               >
                 {downloadingDoc === 'arch' ? (
@@ -606,9 +569,9 @@ export const ProjectView: React.FC = () => {
                 {PHASES.map((phase, index) => {
                   const Icon = phase.icon;
                   const isActive = activePhaseIndex === index;
-                  const status = phaseStatuses[index] || (completedPhases[index] ? 'COMPLETED' : 'PENDING');
+                  const status = phaseStatuses[index] || (completedPhases[index] ? 'APPROVED' : 'PENDING');
                   const isGenerating = status === 'GENERATING';
-                  const isCompleted = status === 'COMPLETED';
+                  const isCompleted = status === 'APPROVED';
 
                   return (
                     <button
@@ -733,6 +696,12 @@ export const ProjectView: React.FC = () => {
               )}
             </section>
 
+            <section role="status" className="rounded-xl border bg-white p-4">
+              {workflowError && <p role="alert">{workflowError}</p>}
+              <p>Fase {currentPhase.letter} · {phaseStatuses[activePhaseIndex] ?? 'PENDING'} · Trazabilidad {completeness}%</p>
+              {Object.values(phaseStatuses).includes('OUTDATED') && <p role="alert">Fases desactualizadas: {PHASES.filter((_,i) => phaseStatuses[i] === 'OUTDATED').map(p => p.letter).join(', ')}. Regenera o vuelve a aprobar en orden antes de exportar.</p>}
+              {!exportReady && <p>Para descargar, aprueba A–H y vincula cada requisito RF en requirementIds de tablas, endpoints y pantallas.</p>}
+            </section>
             {/* HUD Centinela Espacial Compacto */}
             <SentinelBot
               currentPhaseLetter={currentPhase.letter}
@@ -815,74 +784,60 @@ export const ProjectView: React.FC = () => {
                   {phaseASubView === 'chat' ? (
                     <ChatWindow
                       projectId={project.id}
-                      onReadyForPhaseB={() => markPhaseCompleted(0)}
+                      onReadyForPhaseB={refresh}
                     />
                   ) : (
-                    <PrdGeneratorViewer
-                      projectId={project.id}
-                      projectName={project.name}
-                      onApprovePrd={() => {
-                        markPhaseCompleted(0);
-                        setActivePhaseIndex(1); // Desbloquea y avanza a Fase B
-                      }}
-                    />
+                    <PhaseManualApproval projectId={project.id} phasePath="context" value={contextDoc} onApproved={refresh} />
                   )}
                 </div>
               )}
 
               {activePhaseIndex === 1 && (
-                <DatabaseSpecEditor
-                  projectId={project.id}
-                  onCompleted={() => markPhaseCompleted(1)}
+                <DatabaseSpecEditor key={revision} projectId={project.id}
+                  onCompleted={refresh}
                 />
               )}
 
               {activePhaseIndex === 2 && (
-                <ApiSpecViewer
-                  projectId={project.id}
-                  onCompleted={() => markPhaseCompleted(2)}
+                <ApiSpecViewer key={revision} projectId={project.id}
+                  onCompleted={refresh}
                 />
               )}
 
               {activePhaseIndex === 3 && (
-                <UiMapViewer
-                  projectId={project.id}
-                  onCompleted={() => markPhaseCompleted(3)}
+                <UiMapViewer key={revision} projectId={project.id}
+                  onCompleted={refresh}
                 />
               )}
 
               {activePhaseIndex === 4 && (
-                <SecuritySpecViewer
-                  projectId={project.id}
-                  onCompleted={() => markPhaseCompleted(4)}
+                <SecuritySpecViewer key={revision} projectId={project.id}
+                  onCompleted={refresh}
                 />
               )}
 
               {activePhaseIndex === 5 && (
-                <QaSpecViewer
-                  projectId={project.id}
-                  onCompleted={() => markPhaseCompleted(5)}
+                <QaSpecViewer key={revision} projectId={project.id}
+                  onCompleted={refresh}
                 />
               )}
 
               {activePhaseIndex === 6 && (
-                <ArchitectureSpecViewer
-                  projectId={project.id}
-                  onCompleted={() => markPhaseCompleted(6)}
+                <ArchitectureSpecViewer key={revision} projectId={project.id}
+                  onCompleted={refresh}
                 />
               )}
 
               {activePhaseIndex === 7 && (
-                <FinopsSpecViewer
-                  projectId={project.id}
-                  onCompleted={() => markPhaseCompleted(7)}
+                <FinopsSpecViewer key={revision} projectId={project.id}
+                  onCompleted={refresh}
                 />
               )}
             </section>
 
             {/* Exportador de Markdown Final */}
             <section className="pt-2">
-              <MarkdownExporter projectId={project.id} />
+              {exportReady && <MarkdownExporter projectId={project.id} />}
             </section>
           </div>
         ) : null}

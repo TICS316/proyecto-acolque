@@ -17,6 +17,7 @@ import java.util.List;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class ScreenSpecDto {
+    private java.util.List<String> requirementIds;
     private String name;
     private String route;
     private String description;

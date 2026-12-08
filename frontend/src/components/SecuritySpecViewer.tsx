@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { phaseService } from '../services/phaseService';
 import { getApiErrorMessage } from '../lib/api';
+import { PhaseManualApproval } from './PhaseManualApproval';
 import type { SecuritySpec } from '../types/phase';
 import { ShieldCheck, Loader2, Sparkles, Key, AlertCircle } from 'lucide-react';
 
@@ -62,6 +63,7 @@ export const SecuritySpecViewer: React.FC<{ projectId: string; onCompleted?: () 
 
   return (
     <div className="space-y-6">
+      <PhaseManualApproval projectId={projectId} phasePath="security-spec" value={securitySpec ?? {}} onApproved={onCompleted} />
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>

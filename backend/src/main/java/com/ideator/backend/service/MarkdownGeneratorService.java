@@ -1,240 +1,125 @@
-// SCRUM-73: Service that compiles project data into Markdown documents.
 package com.ideator.backend.service;
 
-import com.azure.security.keyvault.secrets.SecretClient;
-import com.azure.security.keyvault.secrets.models.KeyVaultSecret;
-import com.ideator.backend.model.ChatMessage;
-import com.ideator.backend.model.EndpointSpec;
-import com.ideator.backend.repository.ChatMessageRepository;
-import com.ideator.backend.repository.EndpointSpecRepository;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.*;
+import com.ideator.backend.exception.ApiException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.regex.Pattern;
 
-import java.util.List;
-
-/**
- * SCRUM-73 – MarkdownGeneratorService
- *
- * Compila toda la información almacenada (Fases A‑H) en PostgreSQL y genera dos
- * documentos Markdown que cumplen con los entregables del proyecto:
- *   1️⃣ {@code Especificacion_Producto.md} (Fases A, B, C, D)
- *   2️⃣ {@code Arquitectura_Definitiva.md} (Fases E: Security, F: QA, G: Architecture, H: FinOps)
- *
- * Inyecta SecretClient para recuperar la clave AzureOpenAiKey de Azure Key Vault.
- */
 @Service
-@Slf4j
+@RequiredArgsConstructor
 public class MarkdownGeneratorService {
+    private final ObjectMapper json;
+    private final ProjectWorkflow workflow;
+    private static final Pattern RF = Pattern.compile("(?i)\\bRF[- ]?\\d+\\b");
+    private static final Pattern EMPTY = Pattern.compile("(?i)\\b(?:TODO|null|placeholder)\\b|\\(?insertar diagrama[^\\n)]*\\)?");
+    public record Quality(int percent,String matrix) {}
 
-    private final ChatMessageRepository chatMessageRepository;
-    private final EndpointSpecRepository endpointSpecRepository;
-    private final DatabaseSpecService databaseSpecService; // from SCRUM‑69
-    private final UiMapService uiMapService;               // from SCRUM‑71
-    private final ArchitectureSpecService architectureSpecService; // from SCRUM‑72
-    private final SecuritySpecService securitySpecService; // Fase E: Ciberseguridad
-    private final QaSpecService qaSpecService;             // Fase F: QA & Testing
-    private final FinopsSpecService finopsSpecService;     // Fase H: FinOps
-    private final SecretClient secretClient;
-
-    public MarkdownGeneratorService(ChatMessageRepository chatMessageRepository,
-                                    EndpointSpecRepository endpointSpecRepository,
-                                    DatabaseSpecService databaseSpecService,
-                                    UiMapService uiMapService,
-                                    ArchitectureSpecService architectureSpecService) {
-        this(chatMessageRepository, endpointSpecRepository, databaseSpecService, uiMapService, architectureSpecService,
-                new SecuritySpecService(), new QaSpecService(), new FinopsSpecService(), null);
-    }
-
-    public MarkdownGeneratorService(ChatMessageRepository chatMessageRepository,
-                                    EndpointSpecRepository endpointSpecRepository,
-                                    DatabaseSpecService databaseSpecService,
-                                    UiMapService uiMapService,
-                                    ArchitectureSpecService architectureSpecService,
-                                    SecretClient secretClient) {
-        this(chatMessageRepository, endpointSpecRepository, databaseSpecService, uiMapService, architectureSpecService,
-                new SecuritySpecService(), new QaSpecService(), new FinopsSpecService(), secretClient);
-    }
-
-    @Autowired
-    public MarkdownGeneratorService(ChatMessageRepository chatMessageRepository,
-                                    EndpointSpecRepository endpointSpecRepository,
-                                    DatabaseSpecService databaseSpecService,
-                                    UiMapService uiMapService,
-                                    ArchitectureSpecService architectureSpecService,
-                                    @Autowired(required = false) SecuritySpecService securitySpecService,
-                                    @Autowired(required = false) QaSpecService qaSpecService,
-                                    @Autowired(required = false) FinopsSpecService finopsSpecService,
-                                    @Autowired(required = false) SecretClient secretClient) {
-        this.chatMessageRepository = chatMessageRepository;
-        this.endpointSpecRepository = endpointSpecRepository;
-        this.databaseSpecService = databaseSpecService;
-        this.uiMapService = uiMapService;
-        this.architectureSpecService = architectureSpecService;
-        this.securitySpecService = securitySpecService != null ? securitySpecService : new SecuritySpecService();
-        this.qaSpecService = qaSpecService != null ? qaSpecService : new QaSpecService();
-        this.finopsSpecService = finopsSpecService != null ? finopsSpecService : new FinopsSpecService();
-        this.secretClient = secretClient;
-    }
-
-    /**
-     * Recupera la clave AzureOpenAiKey de Azure Key Vault usando SecretClient.
-     *
-     * @return el valor del secreto AzureOpenAiKey o null si no se pudo recuperar
-     */
-    public String retrieveAzureOpenAiKey() {
-        if (secretClient != null) {
-            try {
-                KeyVaultSecret secret = secretClient.getSecret("AzureOpenAiKey");
-                if (secret != null) {
-                    return secret.getValue();
-                }
-            } catch (Exception e) {
-                log.warn("No se pudo recuperar la clave AzureOpenAiKey de Azure Key Vault: {}", e.getMessage());
-            }
+    JsonNode clean(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) return MissingNode.getInstance();
+        if (node.isTextual()) {
+            String s = EMPTY.matcher(node.asText()).replaceAll("").strip();
+            return s.isEmpty() ? MissingNode.getInstance() : TextNode.valueOf(s);
         }
-        return null;
+        if (node.isContainerNode()) {
+            var out = json.createObjectNode();
+            var items = json.createArrayNode();
+            if (node.isArray()) node.forEach(v -> {var c = clean(v); if (!c.isMissingNode()) items.add(c);});
+            else node.fields().forEachRemaining(e -> {
+                var c = clean(e.getValue());
+                if (!c.isMissingNode() && !EMPTY.matcher(e.getKey()).find()) out.set(e.getKey(),c);
+            });
+            return node.isArray() ? items : out;
+        }
+        return node;
     }
 
-    public SecretClient getSecretClient() {
-        return this.secretClient;
+    private Set<String> ids(JsonNode value) {
+        var result = new LinkedHashSet<String>();
+        RF.matcher(value.toString()).results().forEach(m -> result.add(m.group().toUpperCase(Locale.ROOT).replaceAll("[- ]","")));
+        return result;
     }
 
-    /**
-     * Alias para compatibilidad con controladores y clientes.
-     */
-    public String generateProductSpec(Long projectId) {
-        return generateProductSpecification(projectId);
+    private List<String> matches(JsonNode artifacts,String id,String field) {
+        var names = new ArrayList<String>();
+        for (var artifact : artifacts) {
+            artifact = clean(artifact);
+            String name = artifact.path(field).asText("").replace("|","\\|").replace("\n"," ");
+            if (!name.isBlank() && ids(artifact.path("requirementIds")).contains(id)) names.add(name);
+        }
+        return names;
     }
 
-    /**
-     * Genera el documento {@code Especificacion_Producto.md} con la siguiente estructura:
-     * <pre>
-     * Problema y contexto (fase A) – obtenidos del primer mensaje del chat.
-     * Modelo físico de BD (fase B) – JSON del DatabaseSpecService.
-     * Endpoints REST (fase C) – tabla de EndpointSpec.
-     * Mapa conceptual de interfaces (fase D) – JSON del UiMapService.
-     * </pre>
-     */
-    public String generateProductSpecification(Long projectId) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("# Especificación del Producto\n\n");
+    public Quality quality(JsonNode phases) {
+        var context = phases.path("CONTEXT").path("content");
+        var requirements = ids(clean(context.path("statement")));
+        requirements.addAll(ids(clean(context.hasNonNull("requirements") ? context.get("requirements") : context)));
+        var matrix = new StringBuilder("| Requisito | Tablas | Endpoints REST | Pantallas |\n|---|---|---|---|\n");
+        int links = 0;
+        for (String id : requirements) {
+            matrix.append("| ").append(id);
+            var mappings = List.of(matches(phases.path("DB").path("content").path("tables"),id,"name"),
+                    matches(phases.path("API").path("content"),id,"path"),
+                    matches(phases.path("UI").path("content").path("screens"),id,"name"));
+            for (var names : mappings) {
+                if (!names.isEmpty()) links++;
+                matrix.append(" | ").append(names.isEmpty() ? "Sin vínculo" : String.join(", ",names));
+            }
+            matrix.append(" |\n");
+        }
+        return new Quality(requirements.isEmpty() ? 0 : 100 * links / (3 * requirements.size()),matrix.toString());
+    }
 
-        // Fase A – Tomamos el primer mensaje del usuario si existe
-        sb.append("## Problema y Contexto\n");
-        List<ChatMessage> chat = chatMessageRepository.findByProjectIdOrderByCreatedAtAsc(projectId);
-        if (chat != null && !chat.isEmpty()) {
-            ChatMessage first = chat.get(0);
-            sb.append(first.getContent()).append("\n\n");
+    @Transactional
+    public String render(UUID id,boolean product) {
+        var phases = workflow.snapshot(workflow.open(id,false));
+        for (var phase : AgentPhase.values()) {
+            if (!"APPROVED".equals(phases.path(phase.name()).path("state").asText()))
+                throw new ApiException(HttpStatus.CONFLICT,"Aprueba todas las fases antes de exportar.");
+        }
+        Quality quality = quality(phases);
+        if (quality.percent() < 100) throw new ApiException(HttpStatus.CONFLICT,"Completa la trazabilidad de requisitos (" + quality.percent() + "%).");
+        var doc = new StringBuilder(product ? "# Especificación del Producto\n" : "# Arquitectura Definitiva\n");
+        if (product) {
+            section(doc,"Problema y Contexto",phases,"CONTEXT");
+            section(doc,"Modelo Físico de Base de Datos",phases,"DB");
+            section(doc,"Endpoints REST",phases,"API");
+            section(doc,"Mapa Conceptual de Interfaces",phases,"UI");
+            doc.append("\n## Wireframes UI\n");
+            for (var html : clean(phases.path("UI").path("content")).findValues("wireframeHtml"))
+                block(doc,"html",html.asText());
+            doc.append("\n## Matriz de Trazabilidad y Validación de Calidad\n\n").append(quality.matrix())
+                    .append("\nCompletitud: ").append(quality.percent()).append("%\n");
         } else {
-            sb.append("No se registraron mensajes iniciales para el problema y contexto.\n\n");
+            section(doc,"Seguridad",phases,"SECURITY");
+            section(doc,"Plan de Pruebas",phases,"QA");
+            section(doc,"Justificación Técnica y Despliegue",phases,"ARCHITECTURE");
+            section(doc,"FinOps",phases,"FINOPS");
+            doc.append("\n## Configuración Docker\n");
+            try { block(doc,"yaml",new ClassPathResource("ideator-compose.yml").getContentAsString(StandardCharsets.UTF_8)); }
+            catch (java.io.IOException e) { throw new IllegalStateException("Falta el manifiesto de despliegue",e); }
         }
-
-        // Fase B – Modelo físico DB
-        sb.append("## Modelo Físico de Base de Datos\n");
-        String dbJson = databaseSpecService.generatePhysicalModel("placeholder analysis");
-        sb.append("```json\n").append(dbJson != null ? dbJson : "{}").append("\n```\n\n");
-
-        try {
-            if (dbJson != null) {
-                com.fasterxml.jackson.databind.JsonNode dbRoot = new com.fasterxml.jackson.databind.ObjectMapper().readTree(dbJson);
-                if (dbRoot.has("mermaidDiagram") && !dbRoot.get("mermaidDiagram").asText().isBlank()) {
-                    sb.append("### Diagrama Entidad-Relación (ERD)\n");
-                    sb.append("```mermaid\n").append(dbRoot.get("mermaidDiagram").asText()).append("\n```\n\n");
-                }
-            }
-        } catch (Exception ignored) {}
-
-        // Fase C – Endpoints REST
-        sb.append("## Endpoints REST\n");
-        List<EndpointSpec> endpoints = endpointSpecRepository.findByProjectId(projectId);
-        sb.append("| Método | Ruta | Request Body | Response Body | Status Codes |\n");
-        sb.append("|--------|------|--------------|---------------|--------------|\n");
-        if (endpoints != null && !endpoints.isEmpty()) {
-            for (EndpointSpec e : endpoints) {
-                sb.append(String.format("| %s | %s | %s | %s | %s |\n",
-                        e.getHttpMethod(),
-                        e.getPath(),
-                        e.getRequestBody() != null ? e.getRequestBody() : "-",
-                        e.getResponseBody() != null ? e.getResponseBody() : "-",
-                        e.getStatusCodes()));
-            }
-        }
-        sb.append("\n");
-
-        // Fase D – Mapa Conceptual de Interfaces
-        sb.append("## Mapa Conceptual de Interfaces\n");
-        String uiMapJson = uiMapService.generateUiMap(projectId);
-        sb.append("```json\n").append(uiMapJson != null ? uiMapJson : "{}").append("\n```\n");
-
-        return sb.toString();
+        return doc.toString();
     }
 
-    /**
-     * Alias para compatibilidad con controladores y clientes.
-     */
-    public String generateArchitectureSpec(Long projectId) {
-        return generateArchitectureSpecification(projectId);
+    private void section(StringBuilder out,String title,JsonNode phases,String phase) {
+        JsonNode data = clean(phases.path(phase).path("content"));
+        out.append("\n## ").append(title).append("\n");
+        block(out,"json",data.toPrettyString());
+        for (String key : List.of("mermaidDiagram","erdSvg","architectureSvg"))
+            for (var diagram : data.findValues(key))
+                block(out,key.equals("mermaidDiagram") ? "mermaid" : "svg",diagram.asText());
     }
 
-    /**
-     * Genera el documento {@code Arquitectura_Definitiva.md} que consolida las fases:
-     * - Fase E: Seguridad y Mitigación de Amenazas (OWASP & Key Vault)
-     * - Fase F: Plan de Pruebas y Aseguramiento de Calidad (QA)
-     * - Fase G: Justificación Técnica, Diagrama y Docker (Arquitectura & DevOps)
-     * - Fase H: Presupuesto y Estimación de Costos Cloud (FinOps)
-     */
-    public String generateArchitectureSpecification(Long projectId) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("# Arquitectura Definitiva\n\n");
-
-        // Fase E – Ciberseguridad & AppSec (OWASP & Key Vault)
-        sb.append("## Seguridad y Mitigación de Amenazas (OWASP & Key Vault)\n");
-        sb.append("```json\n").append(securitySpecService.getSecuritySpec(projectId)).append("\n```\n\n");
-
-        // Fase F – QA & Testing
-        sb.append("## Plan de Pruebas y Aseguramiento de Calidad (QA)\n");
-        sb.append("```json\n").append(qaSpecService.getQaSpec(projectId)).append("\n```\n\n");
-
-        // Fase G – Justificación Técnica y Diagrama
-        sb.append("## Justificación Técnica\n");
-        String archJson = architectureSpecService.generateArchitectureSpec(projectId);
-        try {
-            com.fasterxml.jackson.databind.JsonNode root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(archJson);
-            if (root.has("justification")) {
-                sb.append(root.get("justification").asText()).append("\n\n");
-            }
-            sb.append("## Diagrama de Arquitectura\n");
-            if (root.has("mermaidDiagram") && !root.get("mermaidDiagram").asText().isBlank()) {
-                sb.append("```mermaid\n").append(root.get("mermaidDiagram").asText()).append("\n```\n\n");
-            } else {
-                sb.append("(Insertar diagrama aquí – en producción usar PlantUML o Mermaid)\n\n");
-            }
-            if (root.has("deploymentPlan")) {
-                sb.append("## Plan de Despliegue Cloud\n");
-                sb.append(root.get("deploymentPlan").asText()).append("\n\n");
-            }
-        } catch (Exception e) {
-            sb.append(archJson).append("\n\n");
-            sb.append("## Diagrama de Arquitectura\n");
-            sb.append("(Insertar diagrama aquí – en producción usar PlantUML o Mermaid)\n\n");
-        }
-        sb.append("## Configuración Docker\n");
-        sb.append("```yaml\n");
-        sb.append("version: '3.8'\nservices:\n  backend:\n    build: ./backend\n    ports:\n      - \"8080:8080\"\n    environment:\n      - SPRING_PROFILES_ACTIVE=prod\n  frontend:\n    build: ./frontend\n    ports:\n      - \"80:80\"\n  postgres:\n    image: postgres:15\n    environment:\n      - POSTGRES_DB=ideator\n      - POSTGRES_USER=ideator\n      - POSTGRES_PASSWORD=password\n    volumes:\n      - pgdata:/var/lib/postgresql/data\nvolumes:\n  pgdata:\n```\n\n");
-        sb.append("## Estrategia de Consumo de Azure AI\n");
-        sb.append("Se utiliza el servicio orquestador `FoundryAgentOrchestratorService` para consumir de forma desacoplada los 8 agentes especializados alojados en Microsoft Azure AI Foundry (ideator-context-agent, ideator-db-agent, ideator-api-agent, ideator-ui-agent, ideator-sec-agent, ideator-qa-agent, ideator-arch-agent, ideator-finops-agent).\n\n");
-
-        // Fase H – FinOps & Presupuesto Cloud
-        sb.append("## Presupuesto y Estimación de Costos Cloud (FinOps)\n");
-        sb.append("```json\n").append(finopsSpecService.getFinopsSpec(projectId)).append("\n```\n\n");
-
-        // Recuperar AzureOpenAiKey si SecretClient está configurado
-        String key = retrieveAzureOpenAiKey();
-        if (key != null && !key.isBlank()) {
-            sb.append("\nClave AzureOpenAiKey recuperada exitosamente desde Azure Key Vault.\n");
-        }
-
-        return sb.toString();
+    private void block(StringBuilder out,String language,String code) {
+        int longest = Pattern.compile("`+").matcher(code).results().mapToInt(m -> m.group().length()).max().orElse(0);
+        String fence = "`".repeat(Math.max(3,longest + 1));
+        out.append("\n").append(fence).append(language).append("\n").append(code).append("\n").append(fence).append("\n");
     }
 }

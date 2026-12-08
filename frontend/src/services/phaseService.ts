@@ -13,6 +13,9 @@ import type {
 } from '../types/phase';
 
 export const phaseService = {
+  async status(id: string) { return (await api.get('/v1/projects/' + id + '/phases')).data; },
+  async context(id: string) { return (await api.get('/v1/projects/' + id + '/context')).data; },
+  async approve(id: string,path: string) { await api.put('/v1/projects/' + id + '/phases/' + path + '/approve'); },
   /**
    * Diagnóstico de conectividad con Microsoft Azure AI Foundry / Azure OpenAI.
    */
@@ -74,21 +77,12 @@ export const phaseService = {
   },
 
   async generateApiSpec(projectId: string, prompt?: string): Promise<EndpointSpec[]> {
-    if (prompt) {
-      const response = await api.post<{ phase: string; result: any }>(
-        `/v1/projects/${projectId}/phases/c`,
-        { content: prompt }
-      );
-      if (Array.isArray(response.data.result)) {
-        return response.data.result;
-      }
-    }
-    const response = await api.post<EndpointSpec[]>(`/v1/projects/${projectId}/api-spec`, []);
+    const response = await api.post<EndpointSpec[]>(`/v1/projects/${projectId}/api-spec`, { prompt });
     return response.data;
   },
 
   async saveApiSpec(projectId: string, specs: EndpointSpec[]): Promise<EndpointSpec[]> {
-    const response = await api.post<EndpointSpec[]>(`/v1/projects/${projectId}/api-spec`, specs);
+    const response = await api.put<EndpointSpec[]>(`/v1/projects/${projectId}/api-spec`, specs);
     return response.data;
   },
 
@@ -165,6 +159,13 @@ export const phaseService = {
       prompt: prompt || 'Generar estimación de presupuesto mensual en Azure y recomendaciones FinOps',
     });
     return typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+  },
+
+  async saveManualSpec(projectId: string, phasePath: string, content: unknown): Promise<string> {
+    const response = await api.put<string>(`/v1/projects/${projectId}/${phasePath}`, content, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return response.data;
   },
 
   /**
