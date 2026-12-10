@@ -84,7 +84,6 @@ public class MarkdownGeneratorService {
                 throw new ApiException(HttpStatus.CONFLICT,"Aprueba todas las fases antes de exportar.");
         }
         Quality quality = quality(phases);
-        if (quality.percent() < 100) throw new ApiException(HttpStatus.CONFLICT,"Completa la trazabilidad de requisitos (" + quality.percent() + "%).");
         var doc = new StringBuilder(product ? "# Especificación del Producto\n" : "# Arquitectura Definitiva\n");
         if (product) {
             section(doc,"Problema y Contexto",phases,"CONTEXT");

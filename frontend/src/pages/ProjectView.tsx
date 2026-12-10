@@ -174,7 +174,7 @@ export const ProjectView: React.FC = () => {
   const [revision,setRevision] = useState(0);
   const [workflowError,setWorkflowError] = useState('');
   const completedPhases = PHASES.map((_,i) => phaseStatuses[i] === 'APPROVED');
-  const exportReady = completedPhases.every(Boolean) && completeness === 100 && !workflowError;
+  const exportReady = completedPhases.every(Boolean) && !workflowError;
   const refresh = useCallback(async () => {
     if (!id) return;
     try {
@@ -700,7 +700,7 @@ export const ProjectView: React.FC = () => {
               {workflowError && <p role="alert">{workflowError}</p>}
               <p>Fase {currentPhase.letter} · {phaseStatuses[activePhaseIndex] ?? 'PENDING'} · Trazabilidad {completeness}%</p>
               {Object.values(phaseStatuses).includes('OUTDATED') && <p role="alert">Fases desactualizadas: {PHASES.filter((_,i) => phaseStatuses[i] === 'OUTDATED').map(p => p.letter).join(', ')}. Regenera o vuelve a aprobar en orden antes de exportar.</p>}
-              {!exportReady && <p>Para descargar, aprueba A–H y vincula cada requisito RF en requirementIds de tablas, endpoints y pantallas.</p>}
+              {!exportReady && <p>Para descargar, aprueba todas las fases A–H.</p>}
             </section>
             {/* HUD Centinela Espacial Compacto */}
             <SentinelBot
