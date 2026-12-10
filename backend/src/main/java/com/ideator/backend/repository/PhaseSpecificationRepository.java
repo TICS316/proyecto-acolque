@@ -9,5 +9,6 @@ import java.util.UUID;
 
 @Repository
 public interface PhaseSpecificationRepository extends JpaRepository<PhaseSpecification, UUID> {
+    void deleteByProjectId(Long projectId);
     Optional<PhaseSpecification> findByProjectIdAndPhaseType(Long projectId, String phaseType);
 }

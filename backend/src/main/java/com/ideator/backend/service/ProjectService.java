@@ -10,6 +10,8 @@ import com.ideator.backend.dto.project.ProjectResponse;
 import com.ideator.backend.exception.ApiException;
 import com.ideator.backend.repository.ProjectMemberRepository;
 import com.ideator.backend.repository.ProjectRepository;
+import com.ideator.backend.repository.ChatMessageRepository;
+import com.ideator.backend.repository.PhaseSpecificationRepository;
 import com.ideator.backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -28,6 +30,8 @@ public class ProjectService {
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
     private final UserRepository userRepository;
+    private final ChatMessageRepository chatMessageRepository;
+    private final PhaseSpecificationRepository phaseSpecificationRepository;
 
     @Transactional(readOnly = true)
     public List<ProjectResponse> listForUser(UUID userId) {
@@ -93,6 +97,11 @@ public class ProjectService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Solo el propietario puede eliminar el proyecto");
         }
 
+        // Estas tablas legacy usan el identificador lógico Long y no tienen FK
+        // hacia projects, por lo que orphanRemoval no las limpia.
+        long legacyProjectId = ProjectWorkflow.legacyId(projectId);
+        chatMessageRepository.deleteByProjectId(legacyProjectId);
+        phaseSpecificationRepository.deleteByProjectId(legacyProjectId);
         projectRepository.delete(project);
     }
 

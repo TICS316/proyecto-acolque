@@ -15,6 +15,7 @@ import {
 
 interface MermaidDiagramViewerProps {
   chart: string;
+  fallbackSvg?: string;
   title?: string;
   footerText?: string;
   formatBadge?: string;
@@ -23,6 +24,7 @@ interface MermaidDiagramViewerProps {
 
 export const MermaidDiagramViewer: React.FC<MermaidDiagramViewerProps> = ({
   chart,
+  fallbackSvg,
   title = 'Diagrama de Arquitectura de Sistemas',
   footerText = 'Diagrama interactivo generado por el agente',
   formatBadge = 'Mermaid v10',
@@ -36,6 +38,18 @@ export const MermaidDiagramViewer: React.FC<MermaidDiagramViewerProps> = ({
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [copied, setCopied] = useState<boolean>(false);
   const [isFullScreen, setIsFullScreen] = useState<boolean>(false);
+
+  const normalizeMermaid = (source: string) => source
+    .replace(/\r\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/^```(?:mermaid)?\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .replace(/subgraph\s+([A-Za-z0-9_]+)\[([^\n\]]*)\]<br\/>\s*([^\n\]]+)\]/g,
+      (_match, id, firstLine, secondLine) => `subgraph ${id}["${firstLine}<br/>${secondLine}"]`)
+    .replace(/(\b[A-Za-z_][A-Za-z0-9_]*)\[(?!["'(])([^\]\n]*[()\/:][^\]\n]*)\]/g,
+      (_match, id, label) => `${id}["${label.replace(/"/g, '\\"')}"]`)
+    .replace(/classDef\s+([A-Za-z0-9_-]+)\s+style\s+/g, 'classDef $1 ')
+    .trim();
 
   // Renderizador dinámico con Mermaid.js
   useEffect(() => {
@@ -80,15 +94,22 @@ export const MermaidDiagramViewer: React.FC<MermaidDiagramViewerProps> = ({
         document.querySelectorAll('[id^="dmermaid"]').forEach((el) => el.remove());
 
         // Sanitización rápida de sintaxis para compatibilidad con Mermaid v10
-        const cleanChart = chart.trim();
+        const cleanChart = normalizeMermaid(chart);
+
+        const subgraphCount = (cleanChart.match(/\bsubgraph\b/g) || []).length;
+        const endCount = (cleanChart.match(/^\s*end\s*$/gm) || []).length;
+        if (subgraphCount !== endCount) {
+          throw new Error(`Diagrama incompleto: ${subgraphCount} subgraph y ${endCount} end.`);
+        }
 
         // Validar primero con mermaid.parse para evitar inyecciones de error en DOM
         try {
           await mermaid.parse(cleanChart);
-        } catch (parseErr) {
+        } catch (parseErr: any) {
           // Si el texto aún está cargando o es sintaxis preliminar, suprimimos el error visual
           document.querySelectorAll('[id^="dmermaid"]').forEach((el) => el.remove());
           if (isMounted) {
+            setRenderError(parseErr?.message || 'La sintaxis Mermaid generada no es válida.');
             setLoading(false);
           }
           return;
@@ -279,6 +300,16 @@ export const MermaidDiagramViewer: React.FC<MermaidDiagramViewerProps> = ({
             <pre className="bg-slate-900 text-slate-100 p-4 rounded-xl text-xs font-mono leading-relaxed overflow-x-auto">
               {chart}
             </pre>
+          </div>
+        ) : renderError && fallbackSvg ? (
+          <div className="w-full space-y-2">
+            <div
+              className="w-full overflow-auto rounded-xl bg-slate-900"
+              dangerouslySetInnerHTML={{ __html: fallbackSvg }}
+            />
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
+              Mermaid no pudo compilarse; se muestra el SVG generado por el backend. Detalle: {renderError}
+            </p>
           </div>
         ) : renderError ? (
           <div className="w-full max-w-lg bg-rose-50 border border-rose-200 p-4 rounded-xl text-rose-800 text-xs">

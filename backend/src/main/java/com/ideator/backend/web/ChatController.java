@@ -8,6 +8,7 @@ import com.ideator.backend.repository.ChatMessageRepository;
 import com.ideator.backend.service.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
@@ -34,7 +35,7 @@ public class ChatController {
         String input = request.getContent();
         if (input == null || input.isBlank()) throw new com.ideator.backend.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,"Escribe el mensaje de contexto.");
         String prompt = agent.buildConsolidatedContext(p,AgentPhase.CONTEXT) + "\nMensaje actual: " + input;
-        var response = agent.chat(prompt);
+        var response = normalizeResponse(agent.chat(prompt));
         messages.save(new ChatMessage(key,ChatMessage.Sender.USER,input,"ENVIADO"));
         var reply = new ChatMessage(key,ChatMessage.Sender.AI,response.getRespuestaAlUsuario(),response.getEstado());
         reply.setAssumptions(mapper.valueToTree(response).toString());
@@ -46,5 +47,22 @@ public class ChatController {
         workflow.save(p,AgentPhase.CONTEXT,data);
         if ("BLOQUEO".equals(response.getEstado())) p.setStatus(com.ideator.backend.domain.enums.ProjectStatus.PAUSED_PENDING_INFO);
         return response;
+    }
+
+    private AiAnalysisResponse normalizeResponse(AiAnalysisResponse response) {
+        var safe = response == null ? new AiAnalysisResponse() : response;
+        if (!StringUtils.hasText(safe.getAnalisisInterno())) {
+            safe.setAnalisisInterno("El agente no devolvió un análisis interno.");
+        }
+        if (!StringUtils.hasText(safe.getEstado())) {
+            safe.setEstado("BLOQUEO");
+        }
+        if (!StringUtils.hasText(safe.getRespuestaAlUsuario())) {
+            safe.setRespuestaAlUsuario("La respuesta de IA quedó pendiente de completar. Revisa los supuestos y vuelve a intentarlo.");
+        }
+        if (safe.getPreguntasBloqueantes() == null) {
+            safe.setPreguntasBloqueantes(Collections.emptyList());
+        }
+        return safe;
     }
 }

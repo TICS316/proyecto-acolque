@@ -73,6 +73,7 @@ public class RestExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleConflict(DataIntegrityViolationException ex,
                                                    HttpServletRequest request) {
+        log.error("Violación de integridad en {}", request.getRequestURI(), ex);
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of(
                 HttpStatus.CONFLICT.value(),
                 HttpStatus.CONFLICT.getReasonPhrase(),

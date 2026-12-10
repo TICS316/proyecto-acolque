@@ -248,6 +248,7 @@ export const ArchitectureSpecViewer: React.FC<{ projectId: string; onCompleted?:
           {/* LIENZO DINÁMICO MERMAID INTERACTIVO */}
           <MermaidDiagramViewer
             chart={currentMermaidChart}
+            fallbackSvg={arch.architectureSvg}
             title="Diagrama de Arquitectura de Sistemas & Topología de Red (Mermaid)"
           />
 
