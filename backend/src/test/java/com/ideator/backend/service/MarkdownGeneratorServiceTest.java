@@ -4,6 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.*;
+import java.util.UUID;
+import com.ideator.backend.domain.Project;
+import com.ideator.backend.exception.ApiException;
+import static org.mockito.Mockito.*;
 
 class MarkdownGeneratorServiceTest {
     private final ObjectMapper mapper = new ObjectMapper();
@@ -22,5 +26,30 @@ class MarkdownGeneratorServiceTest {
     @Test void documentationMatchesDeployment() throws Exception {
         assertEquals(Files.readString(Path.of("../docker-compose.yml")).strip().replace("\r",""),
                 Files.readString(Path.of("src/main/resources/ideator-compose.yml")).strip().replace("\r",""));
+    }
+
+    @Test void exportUsesApprovedPersistedPhasesAndPreservesProse() throws Exception {
+        var workflow = mock(ProjectWorkflow.class);
+        var generator = new MarkdownGeneratorService(mapper, workflow);
+        var project = new Project();
+        var id = UUID.randomUUID();
+        var phases = mapper.createObjectNode();
+        for (var phase : AgentPhase.values()) {
+            var row = phases.putObject(phase.name());
+            row.put("state", "APPROVED");
+            row.putObject("content").put("text", "Contenido aprobado " + phase.name() + " para todo el proyecto");
+        }
+        when(workflow.open(id, false)).thenReturn(project);
+        when(workflow.snapshot(project)).thenReturn(phases);
+        String product = generator.render(id, true);
+        String architecture = generator.render(id, false);
+        for (var phase : new AgentPhase[]{AgentPhase.CONTEXT, AgentPhase.DB, AgentPhase.API, AgentPhase.UI})
+            assertTrue(product.contains("Contenido aprobado " + phase.name() + " para todo el proyecto"));
+        for (var phase : new AgentPhase[]{AgentPhase.SECURITY, AgentPhase.QA, AgentPhase.ARCHITECTURE, AgentPhase.FINOPS})
+            assertTrue(architecture.contains("Contenido aprobado " + phase.name() + " para todo el proyecto"));
+        assertTrue(product.contains("Completitud: 0%"));
+        phases.withObject("/QA").put("state", "OUTDATED");
+        assertThrows(ApiException.class, () -> generator.render(id, true));
+        assertThrows(ApiException.class, () -> generator.render(id, false));
     }
 }

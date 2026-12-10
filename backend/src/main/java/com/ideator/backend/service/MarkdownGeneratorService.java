@@ -18,14 +18,14 @@ public class MarkdownGeneratorService {
     private final ObjectMapper json;
     private final ProjectWorkflow workflow;
     private static final Pattern RF = Pattern.compile("(?i)\\bRF[- ]?\\d+\\b");
-    private static final Pattern EMPTY = Pattern.compile("(?i)\\b(?:TODO|null|placeholder)\\b|\\(?insertar diagrama[^\\n)]*\\)?");
+    private static final Pattern EMPTY = Pattern.compile("(?i)^(?:TODO|null|placeholder|\\(?insertar diagrama[^\\n)]*\\)?)$");
     public record Quality(int percent,String matrix) {}
 
     JsonNode clean(JsonNode node) {
         if (node == null || node.isNull() || node.isMissingNode()) return MissingNode.getInstance();
         if (node.isTextual()) {
-            String s = EMPTY.matcher(node.asText()).replaceAll("").strip();
-            return s.isEmpty() ? MissingNode.getInstance() : TextNode.valueOf(s);
+            String s = node.asText();
+            return s.isBlank() || EMPTY.matcher(s.strip()).matches() ? MissingNode.getInstance() : TextNode.valueOf(s);
         }
         if (node.isContainerNode()) {
             var out = json.createObjectNode();
@@ -33,7 +33,7 @@ public class MarkdownGeneratorService {
             if (node.isArray()) node.forEach(v -> {var c = clean(v); if (!c.isMissingNode()) items.add(c);});
             else node.fields().forEachRemaining(e -> {
                 var c = clean(e.getValue());
-                if (!c.isMissingNode() && !EMPTY.matcher(e.getKey()).find()) out.set(e.getKey(),c);
+                if (!c.isMissingNode() && !EMPTY.matcher(e.getKey().strip()).matches()) out.set(e.getKey(),c);
             });
             return node.isArray() ? items : out;
         }
