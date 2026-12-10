@@ -5,6 +5,8 @@ services:
     build: ./backend
     restart: unless-stopped
     mem_limit: 900m
+    env_file:
+      - .env
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ideator_db
       SPRING_DATASOURCE_USERNAME: ideator_user
