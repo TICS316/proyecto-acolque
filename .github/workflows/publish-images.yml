@@ -25,15 +25,32 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Docker metadata backend
+        id: meta_backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/ideator-backend
+          tags: |
+            type=raw,value=latest
+            type=sha
+
       - name: Build and publish backend image
         uses: docker/build-push-action@v6
         with:
           context: ./backend
           file: ./backend/Dockerfile
           push: true
+          tags: ${{ steps.meta_backend.outputs.tags }}
+          labels: ${{ steps.meta_backend.outputs.labels }}
+
+      - name: Docker metadata frontend
+        id: meta_frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/ideator-frontend
           tags: |
-            ghcr.io/tics316/ideator-backend:latest
-            ghcr.io/tics316/ideator-backend:${{ github.sha }}
+            type=raw,value=latest
+            type=sha
 
       - name: Build and publish frontend image
         uses: docker/build-push-action@v6
@@ -41,6 +58,5 @@ jobs:
           context: ./frontend
           file: ./frontend/Dockerfile
           push: true
-          tags: |
-            ghcr.io/tics316/ideator-frontend:latest
-            ghcr.io/tics316/ideator-frontend:${{ github.sha }}
+          tags: ${{ steps.meta_frontend.outputs.tags }}
+          labels: ${{ steps.meta_frontend.outputs.labels }}
